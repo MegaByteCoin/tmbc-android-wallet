@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>TMBC Wallet & Miner</title>
+<style>
+  * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  body { margin: 0; padding: 14px; background: #0d1117; color: #e6edf3; }
+  .card { background: #161b22; border: 1px solid #30363d; border-radius: 12px; padding: 14px; margin-bottom: 12px; }
+  h2 { margin: 0 0 8px 0; font-size: 18px; color: #58a6ff; }
+  .bal { font-size: 28px; font-weight: bold; color: #3fb950; margin: 6px 0; }
+  .addr { font-size: 12px; background: #0d1117; padding: 8px; border-radius: 6px; word-break: break-all; border: 1px solid #30363d; color: #8b949e; }
+  button { width: 100%; padding: 12px; border: none; border-radius: 8px; font-size: 15px; font-weight: bold; cursor: pointer; margin-top: 8px; }
+  .btn-blue { background: #238636; color: #fff; }
+  .btn-red { background: #da3633; color: #fff; }
+  .btn-gray { background: #21262d; color: #c9d1d9; border: 1px solid #30363d; }
+  .btn-purple { background: #8957e5; color: #fff; }
+  input, select { width: 100%; padding: 10px; margin-top: 6px; border-radius: 8px; border: 1px solid #30363d; background: #0d1117; color: #fff; font-size: 14px; }
+  .row { display: flex; gap: 8px; }
+  .stat { font-size: 13px; color: #8b949e; margin-top: 4px; }
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 12px; font-size: 12px; font-weight: bold; }
+  .on { background: #1f6feb; color: #fff; }
+  .off { background: #30363d; color: #8b949e; }
+</style>
+</head>
+<body>
+
+<div class="card">
+  <h2>Test MegaByteCoin (TMBC)</h2>
+  <div class="bal" id="balance">0.0000 TMBC</div>
+  <div class="addr" id="walletAddr">Загрузка...</div>
+  <div class="row">
+    <button class="btn-gray" onclick="copyAddr()">Копировать адрес</button>
+    <button class="btn-gray" onclick="loadPremine()">Вход в Премайн</button>
+  </div>
+  <div class="stat" id="netInfo">Сеть: загрузка...</div>
+</div>
+
+<div class="card">
+  <h2>Мастернода (1 000 TMBC)</h2>
+  <div>Статус: <span id="mnStatus" class="badge off">Не активна</span></div>
+  <div class="stat">Доход: 35% от каждого найденного блока в сети</div>
+  <button class="btn-purple" id="mnBtn" onclick="startMN()">Запустить Мастерноду (1000 TMBC)</button>
+</div>
+
+<div class="card">
+  <h2>Мобильный Майнер (PoW)</h2>
+  <div class="stat">Потоков процессора:</div>
+  <select id="threads">
+    <option value="1">1 поток (экономный режим)</option>
+    <option value="2" selected>2 потока (оптимально)</option>
+    <option value="4">4 потока (максимум)</option>
+  </select>
+  <div class="stat" id="minerStat">Статус: остановлен | Скорость: 0 H/s</div>
+  <button class="btn-blue" id="mineBtn" onclick="toggleMining()">Начать майнинг</button>
+</div>
+
+<div class="card">
+  <h2>Отправить TMBC</h2>
+  <input type="text" id="toAddr" placeholder="Адрес получателя (M...)">
+  <input type="number" id="sendAmount" placeholder="Сумма TMBC" step="0.01">
+  <button class="btn-blue" onclick="sendCoins()">Отправить (комиссия 0.0001)</button>
+</div>
+
+<script>
+const API = "https://modal.run";
+let addr = localStorage.getItem("tmbc_addr");
+if (!addr) {
+  const rand = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b => b.toString(16).padStart(2, '0')).join('');
+  addr = "M" + rand.slice(0, 32);
+  localStorage.setItem("tmbc_addr", addr);
+}
+
+let mining = false;
+let workers = [];
+let hashes = 0;
+
+function updateUIAddr() {
+  document.getElementById("walletAddr").innerText = addr;
+}
+
+function copyAddr() {
+  navigator.clipboard.writeText(addr);
+  alert("Адрес скопирован!");
+}
+
+function loadPremine() {
+  if (confirm("Переключиться на кошелёк премайна M_PREMINE_ADMIN_TMBC_0001 (10 000 TMBC)?")) {
+    addr = "M_PREMINE_ADMIN_TMBC_0001";
+    localStorage.setItem("tmbc_addr", addr);
+    updateUIAddr();
+    refresh();
+  }
+}
+
+async function refresh() {
+  try {
+    const res = await fetch(`${API}/balance/${addr}`);
+    const data = await res.json();
+    document.getElementById("balance").innerText = data.balance.toFixed(4) + " TMBC";
+    const mnEl = document.getElementById("mnStatus");
+    if (data.masternode_active) {
+      mnEl.innerText = "АКТИВНА (1000 TMBC в залоге)";
+      mnEl.className = "badge on";
+      document.getElementById("mnBtn").style.display = "none";
+      fetch(`${API}/masternode/ping`, { method: "POST", body: JSON.stringify({ address: addr }) });
+    } else {
+      mnEl.innerText = "Не активна";
+      mnEl.className = "badge off";
+      document.getElementById("mnBtn").style.display = "block";
+    }
+
+    const netRes = await fetch(`${API}/`);
+    const net = await netRes.json();
+    document.getElementById("netInfo").innerText = `Блоков: ${net.height} | В обороте: ${net.circulating_supply} | Мастернод: ${net.active_masternodes}`;
+  } catch (e) {
+    document.getElementById("netInfo").innerText = "Ошибка связи с нодой Modal";
+  }
+}
+
+async function startMN() {
+  const res = await fetch(`${API}/masternode/start`, {
+    method: "POST",
+    body: JSON.stringify({ address: addr })
+  });
+  const data = await res.json();
+  alert(data.message);
+  refresh();
+}
+
+async function sendCoins() {
+  const to = document.getElementById("toAddr").value.trim();
+  const amount = parseFloat(document.getElementById("sendAmount").value);
+  if (!to || !amount) return alert("Заполни адрес и сумму");
+  const res = await fetch(`${API}/transfer`, {
+    method: "POST",
+    body: JSON.stringify({ from: addr, to: to, amount: amount })
+  });
+  const data = await res.json();
+  if (data.status === "ok") {
+    alert("Перевод выполнен!");
+    document.getElementById("sendAmount").value = "";
+    refresh();
+  } else {
+    alert("Ошибка: " + data.message);
+  }
+}
+
+const workerCode = `
+async function sha256(str) {
+  const buf = new TextEncoder().encode(str);
+  const hash = await crypto.subtle.digest("SHA-256", buf);
+  return Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, "0")).join("");
+}
+self.onmessage = async function(e) {
+  const { index, prev_hash, difficulty, miner, startNonce, step } = e.data;
+  let nonce = startNonce;
+  let count = 0;
+  while (true) {
+    const h = await sha256(index + prev_hash + miner + nonce);
+    count++;
+    if (count >= 200) {
+      self.postMessage({ type: "hash", count });
+      count = 0;
+    }
+    if (h.startsWith(difficulty)) {
+      self.postMessage({ type: "found", nonce, hash: h });
+      break;
+    }
+    nonce += step;
+  }
+};
+`;
+
+async function startWorkers() {
+  stopWorkers();
+  const res = await fetch(`${API}/mining/work`);
+  const work = await res.json();
+  const tCount = parseInt(document.getElementById("threads").value);
+  const blob = new Blob([workerCode], { type: "application/javascript" });
+  const url = URL.createObjectURL(blob);
+
+  for (let i = 0; i < tCount; i++) {
+    const w = new Worker(url);
+    w.onmessage = async (e) => {
+      if (e.data.type === "hash") {
+        hashes += e.data.count;
+      } else if (e.data.type === "found" && mining) {
+        stopWorkers();
+        await fetch(`${API}/mining/submit`, {
+          method: "POST",
+          body: JSON.stringify({ miner: addr, nonce: e.data.nonce })
+        });
+        refresh();
+        if (mining) startWorkers();
+      }
+    };
+    w.postMessage({
+      index: work.index,
+      prev_hash: work.prev_hash,
+      difficulty: work.difficulty_prefix,
+      miner: addr,
+      startNonce: i,
+      step: tCount
+    });
+    workers.push(w);
+  }
+}
+
+function stopWorkers() {
+  workers.forEach(w => w.terminate());
+  workers = [];
+}
+
+function toggleMining() {
+  mining = !mining;
+  const btn = document.getElementById("mineBtn");
+  if (mining) {
+    btn.innerText = "Остановить майнинг";
+    btn.className = "btn-red";
+    startWorkers();
+  } else {
+    btn.innerText = "Начать майнинг";
+    btn.className = "btn-blue";
+    stopWorkers();
+    document.getElementById("minerStat").innerText = "Статус: остановлен | Скорость: 0 H/s";
+  }
+}
+
+setInterval(() => {
+  if (mining) {
+    document.getElementById("minerStat").innerText = `Статус: майнит... | Скорость: ${hashes} H/s`;
+    hashes = 0;
+  }
+}, 1000);
+
+updateUIAddr();
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
