@@ -29,6 +29,10 @@ jobs:
           npm init -y
           npm install @capacitor/core @capacitor/cli @capacitor/android
           npx cap init "TMBC Wallet" "com.megabytecoin.tmbc" --web-dir www
+
+          python3 -c 'import json; d=json.load(open("capacitor.config.json")); d["plugins"]={"CapacitorHttp":{"enabled":True}}; json.dump(d,open("capacitor.config.json","w"))'
+
+
           npx cap add android
 
       - name: Allow HTTP/HTTPS cleartext and internet permissions
@@ -36,10 +40,7 @@ jobs:
         
           sed -i 's/<application/<application android:usesCleartextTraffic="true"/g' android/app/src/main/AndroidManifest.xml
         
-          python3 -c 'p="android/app/src/main/AndroidManifest.xml"; s=open(p).read(); open(p,"w").write(s.replace("usesCleartextTraffic","android:networkSecurityConfig=\"@xml/network_security_config\" android:usesCleartextTraffic",1))'
-
-          python3 -c 'p="android/app/src/main/AndroidManifest.xml"; s=open(p).read(); open(p,"w").write(s.replace("android:usesCleartextTraffic", "android:usesCleartextTraffic") if "INTERNET" in s else s.replace(chr(60)+"application", chr(60)+"uses-permission android:name=\"android.permission.INTERNET\"/"+chr(62)+chr(60)+"application", 1))'
-
+          
 
 
       - name: Sync web assets to Android
